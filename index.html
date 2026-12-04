@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>本日の特売マップ | エリア別スーパーチラシ＆最安値検索</title>
+    <!-- PWA / ホーム画面追加用メタタグ＆OGP -->
+    <meta name="description" content="エリアを選ぶだけで近くのスーパーの今日の特売・最安値が地図とリストで一発でわかる無料節約アプリ">
+    <meta name="theme-color" content="#E60012">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="特売マップ">
+    <meta property="og:title" content="本日の特売マップ | 近くのスーパー最安値検索">
+    <meta property="og:description" content="エリアを選んで近くのスーパーの特売・タイムセールを地図で比較！買い物メモ＆節約額計算も無料。">
+    <meta property="og:type" content="website">
+    <link id="dynamicAppIcon" rel="apple-touch-icon" href="">
+    <link id="dynamicFavicon" rel="icon" href="">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS & JS (OpenStreetMap) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Noto Sans JP & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', '"Inter"', 'sans-serif'],
+                        num: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            red: '#E60012',
+                            orange: '#FF6B00',
+                            yellow: '#FFD400',
+                            green: '#10B981',
+                            dark: '#1E293B',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #F8FAFC;
+            overscroll-behavior-y: none;
+        }
+
+        /* Leaflet カスタムマーカーのスタイル */
+        .custom-store-pin {
+            background: transparent;
+            border: none;
+        }
+
+        .pin-bubble {
+            position: relative;
+            background: #ffffff;
+            border: 2.5px solid #E60012;
+            border-radius: 12px;
+            padding: 4px 8px;
+            box-shadow: 0 4px 12px rgba(230, 0, 18, 0.25);
+            white-space: nowrap;
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-origin: bottom center;
+            cursor: pointer;
+        }
+
+        .pin-bubble:hover, .pin-bubble.active {
+            background: #E60012;
+            color: #ffffff;
+            transform: scale(1.12) translateY(-4px);
+            z-index: 1000 !important;
+            box-shadow: 0 8px 20px rgba(230, 0, 18, 0.4);
+        }
+
+        .pin-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 8px 7px 0;
+            border-style: solid;
+            border-color: #E60012 transparent transparent transparent;
+        }
+
+        .pin-bubble.active .pin-store-name {
+            color: #FFE4E6;
+        }
+        .pin-bubble.active .pin-price {
+            color: #FFD400;
+        }
+
+        /* スクロールバーのカスタマイズ */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #F1F5F9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #CBD5E1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94A3B8;
+        }
+
+        /* Leaflet ポップアップ調整 */
+        .leaflet-popup-content-wrapper {
+            border-radius: 14px;
+            padding: 2px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+        }
+        .leaflet-popup-content {
+            margin: 10px 12px;
+            font-family: 'Noto Sans JP', sans-serif;
+        }
+    </style>
+</head>
+<body class="text-slate-800 flex flex-col h-screen overflow-hidden">
+
+    <!-- ==================== ヘッダー ==================== -->
+    <header class="bg-gradient-to-r from-brand-red to-rose-600 text-white shadow-md z-30 shrink-0">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+            <!-- ロゴ＆タイトル -->
+            <div class="flex items-center gap-2.5">
+                <div class="bg-brand-yellow text-brand-red w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-black text-lg sm:text-xl shadow-inner shrink-0 rotate-[-3deg]">
+                    特
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-black text-base sm:text-xl tracking-tight leading-none">本日の特売マップ</h1>
+                        <span id="todayBadge" class="hidden sm:inline-block bg-white/20 text-white text-[11px] font-bold px-2 py-0.5 rounded-full backdrop-blur-sm">
+                            特売チラシ反映済
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-rose-100 mt-0.5 hidden sm:block">エリア内のスーパー最安値＆タイムセールを地図で一発比較</p>
+                </div>
+            </div>
+
+            <!-- エリア選択 ＆ アクションボタン群 -->
+            <div class="flex items-center gap-1.5 sm:gap-2 flex-1 max-w-lg justify-end">
+                <div class="relative flex-1 sm:flex-initial sm:w-44">
+                    <i class="fa-solid fa-location-dot absolute left-3 top-1/2 -translate-y-1/2 text-brand-red text-xs pointer-events-none"></i>
+                    <select id="areaSelect" aria-label="エリアを選択" class="w-full bg-white text-slate-800 font-bold text-xs sm:text-sm pl-8 pr-7 py-2 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-yellow appearance-none cursor-pointer">
+                        <option value="shibuya">渋谷・初台エリア</option>
+                        <option value="shinjuku">新宿・西新宿エリア</option>
+                        <option value="nakano">中野・東中野エリア</option>
+                        <option value="kichijoji">吉祥寺・三鷹エリア</option>
+                    </select>
+                    <i class="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                </div>
+
+                <button id="gpsBtn" type="button" title="現在地周辺の特売を探す" class="bg-white/15 hover:bg-white/25 active:scale-95 text-white border border-white/30 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shrink-0">
+                    <i class="fa-solid fa-location-crosshairs"></i>
+                    <span class="hidden md:inline">現在地</span>
+                </button>
+
+                <!-- 特売を投稿するボタン -->
+                <button id="openPostModalBtn" type="button" title="特売を投稿する" class="bg-white hover:bg-rose-50 active:scale-95 text-brand-red font-black px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm shadow-sm flex items-center gap-1 transition shrink-0">
+                    <i class="fa-solid fa-camera"></i>
+                    <span class="hidden md:inline">特売投稿</span>
+                </button>
+
+                <!-- HTMLファイル（index.html）直接保存ボタン -->
+                <button id="downloadHtmlBtn" type="button" title="index.htmlとして保存する" class="bg-white/15 hover:bg-white/25 active:scale-95 text-white border border-white/30 px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1 transition shrink-0">
+                    <i class="fa-solid fa-download"></i>
+                    <span class="hidden xl:inline">HTML保存</span>
+                </button>
+
+                <!-- アプリをシェアボタン -->
+                <button id="shareAppBtn" type="button" title="友達や家族にアプリを教える" class="bg-white/15 hover:bg-white/25 active:scale-95 text-white border border-white/30 px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1 transition shrink-0">
+                    <i class="fa-solid fa-share-nodes"></i>
+                </button>
+
+                <!-- 買い物メモボタン -->
+                <button id="openMemoBtn" type="button" class="relative bg-brand-yellow hover:bg-yellow-300 active:scale-95 text-slate-900 font-black px-3 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm shadow-sm flex items-center gap-1.5 transition shrink-0">
+                    <i class="fa-solid fa-basket-shopping text-brand-red"></i>
+                    <span class="hidden sm:inline">買い物メモ</span>
+                    <span id="memoCountBadge" class="bg-brand-red text-white font-num text-[11px] font-extrabold px-1.5 py-0.2 rounded-full min-w-[20px] text-center">
+                        0
+                    </span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ==================== フィルター＆ソートバー ==================== -->
+        <div class="bg-white text-slate-700 border-b border-slate-200 px-3 sm:px-6 py-2">
+            <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <!-- カテゴリタブ -->
+                <div id="categoryFilters" class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+                    <button data-cat="all" class="cat-btn active bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition">
+                        すべて
+                    </button>
+                    <button data-cat="produce" class="cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1">
+                        <span>🥬</span> 野菜・果物
+                    </button>
+                    <button data-cat="meat_fish" class="cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1">
+                        <span>🥩</span> 精肉・鮮魚
+                    </button>
+                    <button data-cat="daily" class="cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1">
+                        <span>🥚</span> 日配・卵・乳製品
+                    </button>
+                    <button data-cat="deli" class="cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1">
+                        <span>🍱</span> 惣菜・その他
+                    </button>
+                </div>
+
+                <!-- 並び替え・店舗絞り込み解除 -->
+                <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <div id="selectedStorePill" class="hidden items-center gap-1.5 bg-rose-100 text-brand-red border border-rose-200 px-2.5 py-1 rounded-lg text-xs font-bold">
+                        <i class="fa-solid fa-store"></i>
+                        <span id="selectedStoreName">店舗名</span>
+                        <button id="clearStoreFilterBtn" class="ml-1 hover:text-rose-900" title="店舗絞り込みを解除">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <label for="sortSelect" class="text-[11px] font-bold text-slate-500 hidden md:inline">並び替え:</label>
+                        <select id="sortSelect" class="bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-brand-red cursor-pointer">
+                            <option value="recommend">おすすめ順（目玉優先）</option>
+                            <option value="price_asc">価格が安い順</option>
+                            <option value="discount_desc">割引率が高い順</option>
+                            <option value="distance_asc">駅から近い順</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== メインコンテンツ（地図 ＋ 商品リスト） ==================== -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- 左側 / 上部：インタラクティブ地図エリア -->
+        <section id="mapSection" class="w-full lg:w-[48%] xl:w-[50%] h-[38vh] sm:h-[42vh] lg:h-full relative border-b lg:border-b-0 lg:border-r border-slate-200 shrink-0 z-10">
+            <div id="map" class="w-full h-full bg-slate-200"></div>
+
+            <!-- 地図上のフローティング情報 -->
+            <div class="absolute top-3 left-3 right-3 z-[400] flex items-center justify-between pointer-events-none gap-2">
+                <div class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200/80 pointer-events-auto flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-brand-red animate-pulse"></span>
+                    <span id="mapAreaSummary" class="text-xs font-bold text-slate-800">渋谷・初台エリア：4店舗・特売9件</span>
+                </div>
+
+                <button id="resetMapBoundsBtn" type="button" class="bg-white/95 hover:bg-slate-50 active:scale-95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200/80 text-xs font-bold text-slate-700 pointer-events-auto flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-expand text-brand-red"></i>
+                    <span>全体表示</span>
+                </button>
+            </div>
+
+            <!-- 地図下部の対象店舗クイックチップ -->
+            <div id="storeQuickBar" class="absolute bottom-3 left-3 right-3 z-[400] flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar pointer-events-auto"></div>
+        </section>
+
+        <!-- 右側 / 下部：特売商品リスト＆店舗詳細エリア -->
+        <section id="listSection" class="flex-1 h-full overflow-y-auto bg-slate-50 p-3 sm:p-5">
+            <div class="max-w-3xl mx-auto">
+                <!-- リストヘッダー -->
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <h2 id="listHeading" class="font-black text-sm sm:text-base text-slate-800">
+                            本日の目玉特売一覧
+                        </h2>
+                        <span id="itemCountLabel" class="bg-slate-200 text-slate-700 font-num text-xs font-bold px-2 py-0.5 rounded-full">
+                            0件
+                        </span>
+                    </div>
+
+                    <!-- 税込 / 税抜 切替スイッチ -->
+                    <div class="flex items-center bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-bold">
+                        <button id="taxIncBtn" type="button" class="px-2 py-1 rounded-md bg-white text-slate-800 shadow-sm transition">
+                            税込表示
+                        </button>
+                        <button id="taxExcBtn" type="button" class="px-2 py-1 rounded-md text-slate-500 hover:text-slate-800 transition">
+                            税抜表示
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 選択中の店舗情報バナー -->
+                <div id="storeDetailBanner" class="hidden mb-4 bg-white border-2 border-brand-red rounded-2xl p-3.5 shadow-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span id="bannerChainBadge" class="bg-brand-red text-white text-[10px] font-black px-2 py-0.5 rounded">SUPER</span>
+                                <h3 id="bannerStoreName" class="font-black text-base text-slate-900">店舗名</h3>
+                            </div>
+                            <p id="bannerStoreMeta" class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"></p>
+                        </div>
+                        <button id="bannerShowAllBtn" type="button" class="text-xs font-bold text-brand-red hover:bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200 transition">
+                            全店舗の特売に戻す
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 特売商品グリッド -->
+                <div id="dealsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-24"></div>
+            </div>
+        </section>
+
+        <!-- スマホ右下フローティング投稿ボタン -->
+        <button id="fabPostBtn" type="button" class="md:hidden fixed bottom-5 right-4 z-[450] bg-brand-red hover:bg-rose-700 active:scale-95 text-white font-black px-4 py-3 rounded-full shadow-xl border-2 border-white flex items-center gap-2 text-xs transition">
+            <i class="fa-solid fa-plus"></i>
+            <span>特売を投稿</span>
+        </button>
+    </main>
+
+    <!-- ==================== 特売情報投稿モーダル ==================== -->
+    <div id="postModal" class="fixed inset-0 z-[1000] hidden">
+        <div id="postBackdrop" class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs"></div>
+        <div class="absolute inset-x-3 top-1/2 -translate-y-1/2 max-w-md mx-auto bg-white rounded-3xl shadow-2xl overflow-hidden z-10 border border-slate-200">
+            <div class="bg-gradient-to-r from-brand-red to-rose-600 text-white px-5 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-bullhorn text-brand-yellow"></i>
+                    <div>
+                        <h3 class="font-black text-base leading-tight">見つけた特売を投稿する</h3>
+                        <p class="text-[11px] text-rose-100">入力内容は地図とリストにすぐ反映されます</p>
+                    </div>
+                </div>
+                <button id="closePostModalBtn" type="button" class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-white">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form id="postDealForm" class="p-5 space-y-3.5 max-h-[78vh] overflow-y-auto">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">スーパーを選択 <span class="text-brand-red">*</span></label>
+                    <select id="postStoreSelect" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-brand-red"></select>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">商品名 <span class="text-brand-red">*</span></label>
+                        <input id="postNameInput" type="text" required placeholder="例：国産 豚ロース切身" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-brand-red">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">カテゴリ</label>
+                        <select id="postCatSelect" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2 py-2 text-xs font-bold focus:outline-none focus:border-brand-red">
+                            <option value="produce">🥬 野菜・果物</option>
+                            <option value="meat_fish">🥩 精肉・鮮魚</option>
+                            <option value="daily">🥚 卵・日配</option>
+                            <option value="deli">🍱 惣菜・他</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">規格・メモ</label>
+                    <input id="postSpecInput" type="text" placeholder="例：100gあたり・夕市タイムセール" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-brand-red">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">特売価格（税抜・円）<span class="text-brand-red">*</span></label>
+                        <input id="postPriceInput" type="number" min="1" max="99999" required placeholder="98" class="w-full bg-rose-50/60 border border-rose-300 rounded-xl px-3 py-2 text-sm font-num font-black text-brand-red focus:outline-none focus:border-brand-red">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">参考通常価格（税抜）</label>
+                        <input id="postRegularInput" type="number" min="1" max="99999" placeholder="158" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-num font-bold text-slate-600 focus:outline-none focus:border-brand-red">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" id="cancelPostBtn" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100">
+                        キャンセル
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-rose-700 text-white text-xs font-black shadow-md flex items-center gap-1.5">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        <span>地図に公開する</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== 買い物メモドロワー ==================== -->
+    <div id="memoModal" class="fixed inset-0 z-[1000] hidden">
+        <div id="memoBackdrop" class="absolute inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"></div>
+
+        <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-white shadow-2xl flex flex-col z-10">
+            <div class="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-basket-shopping text-brand-yellow text-lg"></i>
+                    <div>
+                        <h3 class="font-black text-base leading-tight">お買い物メモ（店舗別まとめ）</h3>
+                        <p class="text-[11px] text-slate-400">スーパーごとに買い回りリストを自動整理</p>
+                    </div>
+                </div>
+                <button id="closeMemoBtn" type="button" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div id="memoListContainer" class="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50"></div>
+
+            <div class="border-t border-slate-200 bg-white p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 block">選択商品の合計目安（税込）</span>
+                        <span id="memoSavingsText" class="text-[11px] font-bold text-emerald-600">通常価格より 0円 おトク！</span>
+                    </div>
+                    <div class="text-right">
+                        <span id="memoTotalPrice" class="font-num font-black text-2xl text-brand-red">¥0</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="clearMemoBtn" type="button" class="py-2.5 px-3 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-bold transition">
+                        すべてクリア
+                    </button>
+                    <button id="copyMemoBtn" type="button" class="py-2.5 px-3 rounded-xl bg-brand-red hover:bg-rose-700 text-white text-xs font-black shadow-sm flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-regular fa-copy"></i>
+                        <span>LINE用にコピー</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== ホーム画面追加バナー ==================== -->
+    <div id="pwaInstallBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[950] w-[94%] max-w-md bg-slate-900/95 text-white backdrop-blur-md px-4 py-3 rounded-2xl shadow-2xl border border-white/15 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-brand-yellow text-brand-red font-black flex items-center justify-center shrink-0 text-base">特</div>
+            <div class="min-w-0">
+                <p class="text-xs font-black truncate">ホーム画面に追加してアプリ化！</p>
+                <p class="text-[10px] text-slate-300 truncate">ブラウザの共有メニュー「ホーム画面に追加」で即起動</p>
+            </div>
+        </div>
+        <button id="closePwaBannerBtn" type="button" class="text-slate-400 hover:text-white p-1 shrink-0">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+
+    <!-- ==================== トースト通知 ==================== -->
+    <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1100] pointer-events-none flex flex-col items-center gap-2 w-full max-w-sm px-4"></div>
+
+    <!-- ==================== アプリケーションロジック ==================== -->
+    <script>
+        const AREAS_DATA = {
+            shibuya: {
+                name: "渋谷・初台エリア",
+                center: [35.6762, 139.6885],
+                zoom: 14,
+                stores: [
+                    {
+                        id: "shibuya_ok",
+                        name: "オーケー 初台店",
+                        chain: "オーケー",
+                        color: "#005BAC",
+                        lat: 35.6812,
+                        lng: 139.6858,
+                        walkMinutes: 3,
+                        station: "初台駅",
+                        hours: "8:30〜21:30",
+                        address: "渋谷区初台1-47-3",
+                        featuredText: "若鶏もも肉 88円/100g"
+                    },
+                    {
+                        id: "shibuya_life",
+                        name: "ライフ 渋谷東店",
+                        chain: "ライフ",
+                        color: "#009944",
+                        lat: 35.6548,
+                        lng: 139.7082,
+                        walkMinutes: 6,
+                        station: "渋谷駅",
+                        hours: "9:30〜24:00",
+                        address: "渋谷区東1-26-22",
+                        featuredText: "たまご10個 178円"
+                    },
+                    {
+                        id: "shibuya_summit",
+                        name: "サミットストア 代々木上原店",
+                        chain: "サミット",
+                        color: "#E60012",
+                        lat: 35.6691,
+                        lng: 139.6798,
+                        walkMinutes: 2,
+                        station: "代々木上原駅",
+                        hours: "9:00〜23:00",
+                        address: "渋谷区西原3-8-5",
+                        featuredText: "キャベツ1玉 128円"
+                    },
+                    {
+                        id: "shibuya_maruetsu",
+                        name: "マルエツ プチ 富ヶ谷一丁目店",
+                        chain: "マルエツ",
+                        color: "#F39800",
+                        lat: 35.6675,
+                        lng: 139.6915,
+                        walkMinutes: 4,
+                        station: "代々木公園駅",
+                        hours: "24時間営業",
+                        address: "渋谷区富ヶ谷1-9-16",
+                        featuredText: "納豆3P 68円"
+                    }
+                ],
+                deals: [
+                    {
+                        id: "d_s1",
+                        storeId: "shibuya_ok",
+                        name: "国産 若鶏もも肉（100gあたり）",
+                        spec: "約300gパック・解凍品なし",
+                        category: "meat_fish",
+                        emoji: "🍗",
+                        priceExTax: 88,
+                        regularPriceExTax: 138,
+                        badge: "地域最安級",
+                        badgeType: "hot",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_s2",
+                        storeId: "shibuya_ok",
+                        name: "おいしい牛乳 1000ml",
+                        spec: "1本・お一人様2本まで",
+                        category: "daily",
+                        emoji: "🥛",
+                        priceExTax: 198,
+                        regularPriceExTax: 258,
+                        badge: "お一人様2点限り",
+                        badgeType: "limit",
+                        stock: "plenty",
+                        isFeatured: false
+                    },
+                    {
+                        id: "d_s3",
+                        storeId: "shibuya_ok",
+                        name: "ロースかつ重（店内手作り）",
+                        spec: "1パック・昼11時出来立て",
+                        category: "deli",
+                        emoji: "🍱",
+                        priceExTax: 299,
+                        regularPriceExTax: 398,
+                        badge: "タイムセール",
+                        badgeType: "time",
+                        stock: "low",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_s4",
+                        storeId: "shibuya_life",
+                        name: "赤玉ミックスたまご（10個入）",
+                        spec: "M〜Lサイズ・1000円以上お買上の方",
+                        category: "daily",
+                        emoji: "🥚",
+                        priceExTax: 178,
+                        regularPriceExTax: 268,
+                        badge: "本日の目玉",
+                        badgeType: "hot",
+                        stock: "low",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_s5",
+                        storeId: "shibuya_life",
+                        name: "国産 豚こま切れ肉 ジャンボパック",
+                        spec: "100gあたり（約400g入）",
+                        category: "meat_fish",
+                        emoji: "🥩",
+                        priceExTax: 98,
+                        regularPriceExTax: 148,
+                        badge: "33%OFF",
+                        badgeType: "discount",
+                        stock: "plenty",
+                        isFeatured: false
+                    },
+                    {
+                        id: "d_s6",
+                        storeId: "shibuya_summit",
+                        name: "愛知県産 春系キャベツ",
+                        spec: "1玉・みずみずしい朝採れ",
+                        category: "produce",
+                        emoji: "🥬",
+                        priceExTax: 128,
+                        regularPriceExTax: 218,
+                        badge: "41%OFF",
+                        badgeType: "hot",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_s7",
+                        storeId: "shibuya_summit",
+                        name: "宮城県産 生銀鮭切身（甘口）",
+                        spec: "3切入・フライパンで焼くだけ",
+                        category: "meat_fish",
+                        emoji: "🐟",
+                        priceExTax: 358,
+                        regularPriceExTax: 498,
+                        badge: "夕市限定",
+                        badgeType: "time",
+                        stock: "low",
+                        isFeatured: false
+                    },
+                    {
+                        id: "d_s8",
+                        storeId: "shibuya_maruetsu",
+                        name: "極小粒ミニ納豆 3パック",
+                        spec: "45g×3・たれ・からし付",
+                        category: "daily",
+                        emoji: "🫘",
+                        priceExTax: 68,
+                        regularPriceExTax: 98,
+                        badge: "お一人様2点限り",
+                        badgeType: "limit",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_s9",
+                        storeId: "shibuya_maruetsu",
+                        name: "青森県産 サンふじりんご",
+                        spec: "1玉・蜜入り選別品",
+                        category: "produce",
+                        emoji: "🍎",
+                        priceExTax: 118,
+                        regularPriceExTax: 168,
+                        badge: "お買い得",
+                        badgeType: "discount",
+                        stock: "plenty",
+                        isFeatured: false
+                    }
+                ]
+            },
+
+            shinjuku: {
+                name: "新宿・西新宿エリア",
+                center: [35.6938, 139.6960],
+                zoom: 14,
+                stores: [
+                    {
+                        id: "shinjuku_maruetsu",
+                        name: "マルエツ 新宿六丁目店",
+                        chain: "マルエツ",
+                        color: "#F39800",
+                        lat: 35.6946,
+                        lng: 139.7088,
+                        walkMinutes: 4,
+                        station: "東新宿駅",
+                        hours: "9:00〜25:00",
+                        address: "新宿区新宿6-27-29",
+                        featuredText: "豚バラ薄切り 118円/100g"
+                    },
+                    {
+                        id: "shinjuku_motomachi",
+                        name: "もとまちユニオン 新宿店",
+                        chain: "ユニオン",
+                        color: "#1E3A8A",
+                        lat: 35.6902,
+                        lng: 139.6995,
+                        walkMinutes: 2,
+                        station: "新宿駅",
+                        hours: "10:00〜22:00",
+                        address: "新宿区西新宿1-1-3",
+                        featuredText: "あまおう苺 498円"
+                    },
+                    {
+                        id: "shinjuku_mybasket",
+                        name: "まいばすけっと 西新宿8丁目店",
+                        chain: "まいばす",
+                        color: "#E60012",
+                        lat: 35.6965,
+                        lng: 139.6895,
+                        walkMinutes: 3,
+                        station: "西新宿駅",
+                        hours: "7:00〜24:00",
+                        address: "新宿区西新宿8-14-18",
+                        featuredText: "食パン6枚切 98円"
+                    }
+                ],
+                deals: [
+                    {
+                        id: "d_sj1",
+                        storeId: "shinjuku_maruetsu",
+                        name: "国産 豚バラうす切り肉",
+                        spec: "100gあたり・しゃぶしゃぶ用も可",
+                        category: "meat_fish",
+                        emoji: "🥓",
+                        priceExTax: 118,
+                        regularPriceExTax: 178,
+                        badge: "本日の目玉",
+                        badgeType: "hot",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_sj2",
+                        storeId: "shinjuku_motomachi",
+                        name: "福岡県産 博多あまおう苺",
+                        spec: "1パック（約270g）",
+                        category: "produce",
+                        emoji: "🍓",
+                        priceExTax: 498,
+                        regularPriceExTax: 780,
+                        badge: "36%OFF",
+                        badgeType: "hot",
+                        stock: "low",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_sj3",
+                        storeId: "shinjuku_mybasket",
+                        name: "ふんわり仕込み食パン 6枚切",
+                        spec: "1斤・朝食応援価格",
+                        category: "daily",
+                        emoji: "🍞",
+                        priceExTax: 98,
+                        regularPriceExTax: 138,
+                        badge: "毎日お買得",
+                        badgeType: "discount",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_sj4",
+                        storeId: "shinjuku_maruetsu",
+                        name: "北海道産 玉ねぎ（3個入ネット）",
+                        spec: "1袋・Lサイズ",
+                        category: "produce",
+                        emoji: "🧅",
+                        priceExTax: 138,
+                        regularPriceExTax: 198,
+                        badge: "お一人様2袋",
+                        badgeType: "limit",
+                        stock: "plenty",
+                        isFeatured: false
+                    },
+                    {
+                        id: "d_sj5",
+                        storeId: "shinjuku_motomachi",
+                        name: "手作りポテトサラダ（大パック）",
+                        spec: "250g・北海道男爵いも使用",
+                        category: "deli",
+                        emoji: "🥗",
+                        priceExTax: 258,
+                        regularPriceExTax: 348,
+                        badge: "タイムセール",
+                        badgeType: "time",
+                        stock: "low",
+                        isFeatured: false
+                    }
+                ]
+            },
+
+            nakano: {
+                name: "中野・東中野エリア",
+                center: [35.7062, 139.6710],
+                zoom: 14,
+                stores: [
+                    {
+                        id: "nakano_life",
+                        name: "ライフ 中野駅前店",
+                        chain: "ライフ",
+                        color: "#009944",
+                        lat: 35.7056,
+                        lng: 139.6656,
+                        walkMinutes: 1,
+                        station: "中野駅",
+                        hours: "9:30〜25:00",
+                        address: "中野区中野5-68-2",
+                        featuredText: "本まぐろ中とろ 580円"
+                    },
+                    {
+                        id: "nakano_summit",
+                        name: "サミットストア 東中野店",
+                        chain: "サミット",
+                        color: "#E60012",
+                        lat: 35.7068,
+                        lng: 139.6835,
+                        walkMinutes: 2,
+                        station: "東中野駅",
+                        hours: "9:00〜23:00",
+                        address: "中野区東中野4-5-10",
+                        featuredText: "国産牛切り落とし 258円"
+                    },
+                    {
+                        id: "nakano_seiyu",
+                        name: "西友 中野店",
+                        chain: "西友",
+                        color: "#D9001B",
+                        lat: 35.7082,
+                        lng: 139.6668,
+                        walkMinutes: 3,
+                        station: "中野駅",
+                        hours: "24時間営業",
+                        address: "中野区中野5-52-15",
+                        featuredText: "レタス1玉 97円"
+                    }
+                ],
+                deals: [
+                    {
+                        id: "d_nk1",
+                        storeId: "nakano_life",
+                        name: "刺身用 本まぐろ中とろ柵",
+                        spec: "100gあたり・脂のり抜群",
+                        category: "meat_fish",
+                        emoji: "🍣",
+                        priceExTax: 580,
+                        regularPriceExTax: 880,
+                        badge: "金曜鮮魚市",
+                        badgeType: "hot",
+                        stock: "low",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_nk2",
+                        storeId: "nakano_seiyu",
+                        name: "長野県産 シャキシャキレタス",
+                        spec: "1玉・鮮度保証",
+                        category: "produce",
+                        emoji: "🥬",
+                        priceExTax: 97,
+                        regularPriceExTax: 168,
+                        badge: "42%OFF",
+                        badgeType: "hot",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_nk3",
+                        storeId: "nakano_summit",
+                        name: "国産黒毛和牛 切り落とし",
+                        spec: "100gあたり・すき焼き・牛丼に",
+                        category: "meat_fish",
+                        emoji: "🥩",
+                        priceExTax: 258,
+                        regularPriceExTax: 398,
+                        badge: "35%OFF",
+                        badgeType: "discount",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_nk4",
+                        storeId: "nakano_seiyu",
+                        name: "絹ごし豆腐 3個パック",
+                        spec: "150g×3・国産大豆使用",
+                        category: "daily",
+                        emoji: "⬜",
+                        priceExTax: 75,
+                        regularPriceExTax: 108,
+                        badge: "お一人様2点",
+                        badgeType: "limit",
+                        stock: "plenty",
+                        isFeatured: false
+                    }
+                ]
+            },
+
+            kichijoji: {
+                name: "吉祥寺・三鷹エリア",
+                center: [35.7025, 139.5730],
+                zoom: 14,
+                stores: [
+                    {
+                        id: "kichi_ok",
+                        name: "オーケー 吉祥寺店",
+                        chain: "オーケー",
+                        color: "#005BAC",
+                        lat: 35.7018,
+                        lng: 139.5812,
+                        walkMinutes: 4,
+                        station: "吉祥寺駅",
+                        hours: "8:30〜21:30",
+                        address: "武蔵野市吉祥寺南町2-16-1",
+                        featuredText: "特大えび天重 398円"
+                    },
+                    {
+                        id: "kichi_life",
+                        name: "ライフ 吉祥寺駅南店",
+                        chain: "ライフ",
+                        color: "#009944",
+                        lat: 35.7012,
+                        lng: 139.5785,
+                        walkMinutes: 2,
+                        station: "吉祥寺駅",
+                        hours: "9:30〜24:00",
+                        address: "武蔵野市吉祥寺南町1-7-1",
+                        featuredText: "バナナ1房 108円"
+                    },
+                    {
+                        id: "kichi_summit",
+                        name: "サミットストア 三鷹市役所前店",
+                        chain: "サミット",
+                        color: "#E60012",
+                        lat: 35.6945,
+                        lng: 139.5612,
+                        walkMinutes: 8,
+                        station: "三鷹駅",
+                        hours: "9:00〜23:00",
+                        address: "三鷹市野崎1-3-10",
+                        featuredText: "たまご10個 168円"
+                    }
+                ],
+                deals: [
+                    {
+                        id: "d_kc1",
+                        storeId: "kichi_ok",
+                        name: "特製 大えび天重（店内調理）",
+                        spec: "1折・えび2尾入",
+                        category: "deli",
+                        emoji: "🍤",
+                        priceExTax: 398,
+                        regularPriceExTax: 520,
+                        badge: "人気No.1",
+                        badgeType: "hot",
+                        stock: "low",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_kc2",
+                        storeId: "kichi_life",
+                        name: "フィリピン産 高地栽培バナナ",
+                        spec: "1房（4〜5本）",
+                        category: "produce",
+                        emoji: "🍌",
+                        priceExTax: 108,
+                        regularPriceExTax: 168,
+                        badge: "35%OFF",
+                        badgeType: "discount",
+                        stock: "plenty",
+                        isFeatured: true
+                    },
+                    {
+                        id: "d_kc3",
+                        storeId: "kichi_summit",
+                        name: "新鮮白たまご 10個パック",
+                        spec: "MS〜Lサイズ・タイムサービス",
+                        category: "daily",
+                        emoji: "🥚",
+                        priceExTax: 168,
+                        regularPriceExTax: 258,
+                        badge: "お一人様1点限り",
+                        badgeType: "limit",
+                        stock: "low",
+                        isFeatured: true
+                    }
+                ]
+            }
+        };
+
+        const state = {
+            currentArea: "shibuya",
+            selectedCategory: "all",
+            selectedStoreId: null,
+            sortBy: "recommend",
+            includeTax: true,
+            shoppingMemo: [],
+            map: null,
+            markersLayer: null,
+            markerInstances: {}
+        };
+
+        const STORAGE_KEY_DEALS = "tokubai_map_user_deals_v1";
+        const STORAGE_KEY_MEMO = "tokubai_map_memo_v1";
+
+        function setupPwaAssets() {
+            const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#E60012"/><circle cx="256" cy="256" r="195" fill="#FFD400"/><text x="256" y="330" font-family="sans-serif" font-weight="900" font-size="240" fill="#E60012" text-anchor="middle">特</text></svg>`;
+            const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgIcon);
+
+            const appleIcon = document.getElementById("dynamicAppIcon");
+            const favIcon = document.getElementById("dynamicFavicon");
+            if (appleIcon) appleIcon.href = iconUrl;
+            if (favIcon) favIcon.href = iconUrl;
+
+            const manifest = {
+                name: "本日の特売マップ",
+                short_name: "特売マップ",
+                description: "エリア内のスーパー最安値＆タイムセールを地図で比較",
+                start_url: "./",
+                display: "standalone",
+                background_color: "#F8FAFC",
+                theme_color: "#E60012",
+                icons: [{ src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }]
+            };
+            const manifestBlob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+            const manifestLink = document.createElement("link");
+            manifestLink.rel = "manifest";
+            manifestLink.href = URL.createObjectURL(manifestBlob);
+            document.head.appendChild(manifestLink);
+        }
+
+        function downloadSelfAsIndexHtml() {
+            try {
+                const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+                const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "index.html";
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                showToast("index.html を保存しました！", "fa-download", "bg-emerald-700");
+            } catch (err) {
+                showToast("保存に失敗しました。コードのコピーをお試しください", "fa-circle-xmark", "bg-rose-700");
+            }
+        }
+
+        function loadPersistedData() {
+            try {
+                const savedDeals = JSON.parse(localStorage.getItem(STORAGE_KEY_DEALS) || "{}");
+                for (const [areaKey, dealsList] of Object.entries(savedDeals)) {
+                    if (AREAS_DATA[areaKey] && Array.isArray(dealsList)) {
+                        AREAS_DATA[areaKey].deals.unshift(...dealsList);
+                    }
+                }
+                const savedMemo = JSON.parse(localStorage.getItem(STORAGE_KEY_MEMO) || "[]");
+                if (Array.isArray(savedMemo)) {
+                    state.shoppingMemo = savedMemo;
+                }
+            } catch (e) {
+                console.warn("Storage load skipped:", e);
+            }
+        }
+
+        function saveMemoToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY_MEMO, JSON.stringify(state.shoppingMemo));
+            } catch (e) {}
+        }
+
+        function saveUserDealToStorage(areaKey, dealObj) {
+            try {
+                const savedDeals = JSON.parse(localStorage.getItem(STORAGE_KEY_DEALS) || "{}");
+                if (!savedDeals[areaKey]) savedDeals[areaKey] = [];
+                savedDeals[areaKey].unshift(dealObj);
+                localStorage.setItem(STORAGE_KEY_DEALS, JSON.stringify(savedDeals));
+            } catch (e) {}
+        }
+
+        function formatPrice(priceExTax, includeTax = state.includeTax) {
+            const val = includeTax ? Math.floor(priceExTax * 1.08) : priceExTax;
+            return val.toLocaleString();
+        }
+
+        function calcDiscountPercent(priceExTax, regularExTax) {
+            if (!regularExTax || regularExTax <= priceExTax) return 0;
+            return Math.round(((regularExTax - priceExTax) / regularExTax) * 100);
+        }
+
+        function showToast(message, icon = "fa-circle-check", colorClass = "bg-slate-900") {
+            const container = document.getElementById("toastContainer");
+            const toast = document.createElement("div");
+            toast.className = `${colorClass} text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${icon} text-brand-yellow"></i><span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove("translate-y-2", "opacity-0");
+            });
+
+            setTimeout(() => {
+                toast.classList.add("opacity-0", "translate-y-2");
+                setTimeout(() => toast.remove(), 300);
+            }, 2400);
+        }
+
+        function initMap() {
+            const initialArea = AREAS_DATA[state.currentArea];
+            state.map = L.map("map", {
+                zoomControl: false
+            }).setView(initialArea.center, initialArea.zoom);
+
+            L.control.zoom({ position: "bottomright" }).addTo(state.map);
+
+            L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+                maxZoom: 19
+            }).addTo(state.map);
+
+            state.markersLayer = L.layerGroup().addTo(state.map);
+            renderMapMarkers();
+        }
+
+        function renderMapMarkers() {
+            if (!state.map || !state.markersLayer) return;
+            state.markersLayer.clearLayers();
+            state.markerInstances = {};
+
+            const area = AREAS_DATA[state.currentArea];
+            const bounds = [];
+
+            area.stores.forEach(store => {
+                const isSelected = state.selectedStoreId === store.id;
+                const storeDealsCount = area.deals.filter(d => d.storeId === store.id).length;
+
+                const iconHtml = `
+                    <div class="pin-bubble ${isSelected ? "active" : ""}" id="pin-${store.id}">
+                        <div class="flex items-center gap-1">
+                            <span class="inline-block w-2 h-2 rounded-full" style="background-color: ${isSelected ? "#FFD400" : store.color}"></span>
+                            <span class="pin-store-name text-[11px] font-black tracking-tight">${store.name}</span>
+                        </div>
+                        <div class="pin-price text-[10px] font-extrabold text-brand-red mt-0.5 flex items-center justify-between gap-2">
+                            <span>🔥 ${store.featuredText}</span>
+                            <span class="bg-rose-100 text-brand-red px-1 rounded text-[9px]">${storeDealsCount}件</span>
+                        </div>
+                    </div>
+                `;
+
+                const customIcon = L.divIcon({
+                    className: "custom-store-pin",
+                    html: iconHtml,
+                    iconSize: [160, 48],
+                    iconAnchor: [80, 52],
+                    popupAnchor: [0, -52]
+                });
+
+                const marker = L.marker([store.lat, store.lng], { icon: customIcon });
+
+                const popupHtml = `
+                    <div class="min-w-[200px]">
+                        <div class="flex items-center gap-1.5 mb-1">
+                            <span class="text-[10px] font-black text-white px-1.5 py-0.5 rounded" style="background:${store.color}">${store.chain}</span>
+                            <span class="font-black text-sm text-slate-900">${store.name}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mb-2">
+                            <i class="fa-solid fa-person-walking text-slate-400 mr-1"></i>${store.station} 徒歩${store.walkMinutes}分 / ${store.hours}
+                        </p>
+                        <div class="bg-rose-50 border border-rose-200 rounded-lg p-2 mb-2">
+                            <div class="text-[10px] font-bold text-brand-red">本日のイチオシ特売</div>
+                            <div class="text-xs font-black text-slate-800">${store.featuredText}</div>
+                        </div>
+                        <button onclick="selectStoreFilter('${store.id}')" class="w-full bg-brand-red hover:bg-rose-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition">
+                            この店舗の特売だけ見る（${storeDealsCount}件）
+                        </button>
+                    </div>
+                `;
+
+                marker.bindPopup(popupHtml);
+                marker.on("click", () => {
+                    selectStoreFilter(store.id, false);
+                });
+
+                marker.addTo(state.markersLayer);
+                state.markerInstances[store.id] = marker;
+                bounds.push([store.lat, store.lng]);
+            });
+
+            renderStoreQuickBar();
+
+            if (!state.selectedStoreId && bounds.length > 0) {
+                state.map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15 });
+            }
+        }
+
+        function renderStoreQuickBar() {
+            const area = AREAS_DATA[state.currentArea];
+            const bar = document.getElementById("storeQuickBar");
+            bar.innerHTML = "";
+
+            area.stores.forEach(store => {
+                const isSelected = state.selectedStoreId === store.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold shadow-md border transition flex items-center gap-1.5 shrink-0 ${
+                    isSelected
+                        ? "bg-brand-red text-white border-brand-red"
+                        : "bg-white/95 hover:bg-white text-slate-800 border-slate-200"
+                }`;
+                btn.innerHTML = `
+                    <span class="w-2 h-2 rounded-full" style="background-color: ${isSelected ? "#FFD400" : store.color}"></span>
+                    <span>${store.name}</span>
+                    <span class="text-[10px] opacity-80">徒歩${store.walkMinutes}分</span>
+                `;
+                btn.addEventListener("click", () => {
+                    if (state.selectedStoreId === store.id) {
+                        selectStoreFilter(null);
+                    } else {
+                        focusStoreOnMap(store.id, true);
+                    }
+                });
+                bar.appendChild(btn);
+            });
+        }
+
+        function focusStoreOnMap(storeId, filterList = false) {
+            const area = AREAS_DATA[state.currentArea];
+            const store = area.stores.find(s => s.id === storeId);
+            if (!store || !state.map) return;
+
+            state.map.flyTo([store.lat, store.lng], 16, { duration: 0.6 });
+            const marker = state.markerInstances[storeId];
+            if (marker) {
+                setTimeout(() => marker.openPopup(), 350);
+            }
+
+            if (filterList) {
+                selectStoreFilter(storeId, false);
+            }
+        }
+
+        function selectStoreFilter(storeId, flyTo = true) {
+            state.selectedStoreId = storeId;
+            renderMapMarkers();
+            renderDealsList();
+
+            if (storeId && flyTo) {
+                focusStoreOnMap(storeId, false);
+            }
+        }
+
+        function getFilteredAndSortedDeals() {
+            const area = AREAS_DATA[state.currentArea];
+            const storeMap = Object.fromEntries(area.stores.map(s => [s.id, s]));
+
+            let list = area.deals.map(deal => {
+                const store = storeMap[deal.storeId];
+                const discountPct = calcDiscountPercent(deal.priceExTax, deal.regularPriceExTax);
+                return {
+                    ...deal,
+                    store,
+                    discountPct
+                };
+            });
+
+            if (state.selectedStoreId) {
+                list = list.filter(item => item.storeId === state.selectedStoreId);
+            }
+
+            if (state.selectedCategory !== "all") {
+                list = list.filter(item => item.category === state.selectedCategory);
+            }
+
+            switch (state.sortBy) {
+                case "price_asc":
+                    list.sort((a, b) => a.priceExTax - b.priceExTax);
+                    break;
+                case "discount_desc":
+                    list.sort((a, b) => b.discountPct - a.discountPct);
+                    break;
+                case "distance_asc":
+                    list.sort((a, b) => a.store.walkMinutes - b.store.walkMinutes);
+                    break;
+                case "recommend":
+                default:
+                    list.sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0) || b.discountPct - a.discountPct);
+                    break;
+            }
+
+            return list;
+        }
+
+        function renderDealsList() {
+            const area = AREAS_DATA[state.currentArea];
+            const deals = getFilteredAndSortedDeals();
+            const grid = document.getElementById("dealsGrid");
+
+            document.getElementById("mapAreaSummary").textContent = `${area.name}：${area.stores.length}店舗・特売${area.deals.length}件`;
+            document.getElementById("itemCountLabel").textContent = `${deals.length}件`;
+
+            const selectedStorePill = document.getElementById("selectedStorePill");
+            const storeDetailBanner = document.getElementById("storeDetailBanner");
+
+            if (state.selectedStoreId) {
+                const store = area.stores.find(s => s.id === state.selectedStoreId);
+                if (store) {
+                    selectedStorePill.classList.remove("hidden");
+                    selectedStorePill.classList.add("flex");
+                    document.getElementById("selectedStoreName").textContent = store.name;
+
+                    storeDetailBanner.classList.remove("hidden");
+                    const badge = document.getElementById("bannerChainBadge");
+                    badge.textContent = store.chain;
+                    badge.style.backgroundColor = store.color;
+                    document.getElementById("bannerStoreName").textContent = store.name;
+                    document.getElementById("bannerStoreMeta").innerHTML = `
+                        <span><i class="fa-solid fa-location-dot text-brand-red mr-1"></i>${store.address}</span>
+                        <span><i class="fa-solid fa-person-walking text-slate-400 mr-1"></i>${store.station} 徒歩${store.walkMinutes}分</span>
+                        <span><i class="fa-regular fa-clock text-slate-400 mr-1"></i>${store.hours}</span>
+                    `;
+                    document.getElementById("listHeading").textContent = `${store.name} の特売品`;
+                }
+            } else {
+                selectedStorePill.classList.add("hidden");
+                selectedStorePill.classList.remove("flex");
+                storeDetailBanner.classList.add("hidden");
+                document.getElementById("listHeading").textContent = `${area.name} の特売一覧`;
+            }
+
+            if (deals.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center">
+                        <div class="text-4xl mb-2">🛒</div>
+                        <p class="font-bold text-slate-700 text-sm">条件に一致する特売商品が見つかりませんでした</p>
+                        <p class="text-xs text-slate-500 mt-1">カテゴリを「すべて」に戻すか、別の店舗を選択してください。</p>
+                        <button type="button" onclick="resetFilters()" class="mt-4 bg-slate-800 text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-slate-700 transition">
+                            フィルターをリセット
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = deals.map(item => {
+                const displayPrice = formatPrice(item.priceExTax);
+                const subPrice = state.includeTax
+                    ? `税抜 ${item.priceExTax}円`
+                    : `税込 ${Math.floor(item.priceExTax * 1.08)}円`;
+                const inMemo = state.shoppingMemo.some(m => m.dealId === item.id);
+
+                let badgeStyle = "bg-brand-red text-white";
+                if (item.badgeType === "time") badgeStyle = "bg-brand-orange text-white";
+                if (item.badgeType === "limit") badgeStyle = "bg-amber-100 text-amber-800 border border-amber-300";
+                if (item.badgeType === "discount") badgeStyle = "bg-rose-100 text-brand-red border border-rose-200";
+
+                const stockHtml = item.stock === "plenty"
+                    ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>在庫余裕あり</span>`
+                    : `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>残りわずか</span>`;
+
+                return `
+                    <article id="card-${item.id}" class="bg-white rounded-2xl border border-slate-200/90 hover:border-rose-300 shadow-xs hover:shadow-md transition-all p-3.5 flex flex-col justify-between group">
+                        <div>
+                            <div class="flex items-center justify-between gap-1.5 mb-2">
+                                <span class="${badgeStyle} text-[11px] font-black px-2 py-0.5 rounded-md tracking-tight">
+                                    ${item.badge}
+                                </span>
+                                ${item.discountPct > 0 ? `
+                                    <span class="font-num text-[11px] font-extrabold text-brand-red bg-rose-50 px-2 py-0.5 rounded-md">
+                                        通常より ${item.discountPct}%OFF
+                                    </span>
+                                ` : ""}
+                            </div>
+
+                            <div class="flex items-start gap-3">
+                                <div class="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-2xl shrink-0 group-hover:scale-105 transition-transform">
+                                    ${item.emoji}
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="font-black text-sm text-slate-900 leading-snug line-clamp-2">
+                                        ${item.name}
+                                    </h3>
+                                    <p class="text-[11px] text-slate-500 mt-0.5 truncate">${item.spec}</p>
+                                </div>
+                            </div>
+
+                            <div class="mt-3 pt-2.5 border-t border-dashed border-slate-200 flex items-baseline justify-between">
+                                <div>
+                                    <div class="flex items-baseline gap-1">
+                                        <span class="font-num font-black text-2xl sm:text-[26px] text-brand-red leading-none tracking-tight">
+                                            ${displayPrice}
+                                        </span>
+                                        <span class="text-xs font-black text-brand-red">円</span>
+                                        <span class="text-[10px] font-bold text-slate-500 ml-0.5">(${state.includeTax ? "税込" : "税抜"})</span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 mt-0.5">
+                                        ${subPrice} / 参考通常 ${formatPrice(item.regularPriceExTax)}円
+                                    </div>
+                                </div>
+                                <div>
+                                    ${stockHtml}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <button type="button" onclick="handleStoreLinkClick('${item.storeId}')" class="flex items-center gap-1.5 text-left min-w-0 hover:bg-slate-100 px-2 py-1 -ml-2 rounded-lg transition" title="地図で店舗の場所を見る">
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${item.store.color}"></span>
+                                <div class="truncate">
+                                    <div class="text-xs font-bold text-slate-800 truncate">${item.store.name}</div>
+                                    <div class="text-[10px] text-slate-500">${item.store.station} 徒歩${item.store.walkMinutes}分 <span class="text-brand-red font-bold">地図で見る▸</span></div>
+                                </div>
+                            </button>
+
+                            <button type="button" onclick="toggleMemoItem('${item.id}')" class="shrink-0 px-3 py-2 rounded-xl text-xs font-black transition flex items-center gap-1 ${
+                                inMemo
+                                    ? "bg-emerald-600 text-white shadow-xs"
+                                    : "bg-brand-yellow hover:bg-yellow-300 text-slate-900 shadow-xs active:scale-95"
+                            }">
+                                <i class="fa-solid ${inMemo ? "fa-check" : "fa-plus"}"></i>
+                                <span>${inMemo ? "メモ済" : "買い物メモ"}</span>
+                            </button>
+                        </div>
+                    </article>
+                `;
+            }).join("");
+        }
+
+        function handleStoreLinkClick(storeId) {
+            focusStoreOnMap(storeId, false);
+            if (window.innerWidth < 1024) {
+                document.getElementById("mapSection").scrollIntoView({ behavior: "smooth" });
+            }
+        }
+
+        function resetFilters() {
+            state.selectedCategory = "all";
+            state.selectedStoreId = null;
+            updateCategoryButtonsUI();
+            renderMapMarkers();
+            renderDealsList();
+        }
+
+        function toggleMemoItem(dealId) {
+            const existingIndex = state.shoppingMemo.findIndex(m => m.dealId === dealId);
+            if (existingIndex >= 0) {
+                state.shoppingMemo.splice(existingIndex, 1);
+                showToast("買い物メモから削除しました", "fa-trash-can", "bg-slate-700");
+            } else {
+                state.shoppingMemo.push({
+                    dealId,
+                    areaKey: state.currentArea,
+                    qty: 1
+                });
+                showToast("買い物メモに追加しました！", "fa-basket-shopping", "bg-emerald-700");
+            }
+            saveMemoToStorage();
+            updateMemoBadge();
+            renderDealsList();
+            renderMemoDrawer();
+        }
+
+        function changeMemoQty(dealId, delta) {
+            const item = state.shoppingMemo.find(m => m.dealId === dealId);
+            if (!item) return;
+            item.qty += delta;
+            if (item.qty <= 0) {
+                state.shoppingMemo = state.shoppingMemo.filter(m => m.dealId !== dealId);
+            }
+            saveMemoToStorage();
+            updateMemoBadge();
+            renderDealsList();
+            renderMemoDrawer();
+        }
+
+        function updateMemoBadge() {
+            const totalQty = state.shoppingMemo.reduce((sum, item) => sum + item.qty, 0);
+            document.getElementById("memoCountBadge").textContent = totalQty;
+        }
+
+        function findDealAndStoreById(dealId, areaKey) {
+            const area = AREAS_DATA[areaKey] || AREAS_DATA[state.currentArea];
+            const deal = area.deals.find(d => d.id === dealId);
+            if (!deal) return null;
+            const store = area.stores.find(s => s.id === deal.storeId);
+            return { deal, store, areaName: area.name };
+        }
+
+        function renderMemoDrawer() {
+            const container = document.getElementById("memoListContainer");
+            const totalEl = document.getElementById("memoTotalPrice");
+            const savingsEl = document.getElementById("memoSavingsText");
+
+            if (state.shoppingMemo.length === 0) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center py-12 px-4">
+                        <div class="w-16 h-16 rounded-full bg-slate-200/70 flex items-center justify-center text-3xl mb-3">
+                            📝
+                        </div>
+                        <p class="font-black text-slate-700 text-sm">買い物メモはまだ空です</p>
+                        <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                            気になる特売品の「＋買い物メモ」を押すと、<br>スーパーごとに自動でグループ化されます。
+                        </p>
+                    </div>
+                `;
+                totalEl.textContent = "¥0";
+                savingsEl.textContent = "通常価格より 0円 おトク！";
+                return;
+            }
+
+            const groupedByStore = {};
+            let grandTotalIncTax = 0;
+            let grandRegularIncTax = 0;
+
+            state.shoppingMemo.forEach(entry => {
+                const info = findDealAndStoreById(entry.dealId, entry.areaKey);
+                if (!info) return;
+                const { deal, store } = info;
+                const priceInc = Math.floor(deal.priceExTax * 1.08);
+                const regInc = Math.floor(deal.regularPriceExTax * 1.08);
+
+                grandTotalIncTax += priceInc * entry.qty;
+                grandRegularIncTax += regInc * entry.qty;
+
+                if (!groupedByStore[store.id]) {
+                    groupedByStore[store.id] = {
+                        store,
+                        items: []
+                    };
+                }
+                groupedByStore[store.id].items.push({ deal, qty: entry.qty, priceInc });
+            });
+
+            const savings = Math.max(0, grandRegularIncTax - grandTotalIncTax);
+            totalEl.textContent = `¥${grandTotalIncTax.toLocaleString()}`;
+            savingsEl.textContent = `通常価格より ${savings.toLocaleString()}円 おトク！`;
+
+            container.innerHTML = Object.values(groupedByStore).map(group => {
+                const storeSubTotal = group.items.reduce((s, i) => s + i.priceInc * i.qty, 0);
+                return `
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                        <div class="bg-slate-100 px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${group.store.color}"></span>
+                                <span class="font-black text-xs text-slate-800">${group.store.name}</span>
+                            </div>
+                            <span class="font-num text-xs font-extrabold text-slate-600">小計 ¥${storeSubTotal.toLocaleString()}</span>
+                        </div>
+                        <div class="divide-y divide-slate-100">
+                            ${group.items.map(({ deal, qty, priceInc }) => `
+                                <div class="p-3 flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <span class="text-xl">${deal.emoji}</span>
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-bold text-slate-800 truncate">${deal.name}</div>
+                                            <div class="text-[11px] font-num font-bold text-brand-red">税込 ${priceInc}円 <span class="text-slate-400 font-normal">/ 1点</span></div>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button type="button" onclick="changeMemoQty('${deal.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">
+                                            -
+                                        </button>
+                                        <span class="font-num font-black text-xs w-5 text-center">${qty}</span>
+                                        <button type="button" onclick="changeMemoQty('${deal.id}', 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">
+                                            +
+                                        </button>
+                                    </div>
+                                </div>
+                            `).join("")}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function copyMemoToClipboard() {
+            if (state.shoppingMemo.length === 0) {
+                showToast("コピーする商品がメモに入っていません", "fa-circle-exclamation", "bg-amber-600");
+                return;
+            }
+
+            let lines = ["🛒【本日の特売お買い物メモ】"];
+            const grouped = {};
+            let total = 0;
+
+            state.shoppingMemo.forEach(entry => {
+                const info = findDealAndStoreById(entry.dealId, entry.areaKey);
+                if (!info) return;
+                const priceInc = Math.floor(info.deal.priceExTax * 1.08);
+                total += priceInc * entry.qty;
+                if (!grouped[info.store.name]) grouped[info.store.name] = [];
+                grouped[info.store.name].push(`・${info.deal.name} ×${entry.qty}（税込${priceInc * entry.qty}円）`);
+            });
+
+            for (const [storeName, items] of Object.entries(grouped)) {
+                lines.push(`\n■ ${storeName}`);
+                lines.push(...items);
+            }
+            lines.push(`\n合計目安：税込 ${total.toLocaleString()}円`);
+            lines.push(`\n📱本日の特売マップでチェック！`);
+            if (window.location.protocol.startsWith("http")) {
+                lines.push(window.location.href);
+            }
+
+            const textArea = document.createElement("textarea");
+            textArea.value = lines.join("\n");
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand("copy");
+                showToast("買い物メモをクリップボードにコピーしました！", "fa-check-double", "bg-emerald-700");
+            } catch (err) {
+                showToast("コピーに失敗しました", "fa-circle-xmark", "bg-rose-700");
+            }
+            document.body.removeChild(textArea);
+        }
+
+        function updateCategoryButtonsUI() {
+            document.querySelectorAll(".cat-btn").forEach(btn => {
+                const isCat = btn.dataset.cat === state.selectedCategory;
+                if (isCat) {
+                    btn.className = "cat-btn active bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1";
+                } else {
+                    btn.className = "cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1";
+                }
+            });
+        }
+
+        function setupEventListeners() {
+            document.getElementById("areaSelect").addEventListener("change", (e) => {
+                state.currentArea = e.target.value;
+                state.selectedStoreId = null;
+                renderMapMarkers();
+                renderDealsList();
+                showToast(`${AREAS_DATA[state.currentArea].name}の特売を表示中`, "fa-location-dot");
+            });
+
+            document.getElementById("downloadHtmlBtn").addEventListener("click", downloadSelfAsIndexHtml);
+
+            document.getElementById("gpsBtn").addEventListener("click", () => {
+                const btn = document.getElementById("gpsBtn");
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span class="hidden md:inline">測位中...</span>`;
+
+                const finishGpsDemo = (targetAreaKey, msg) => {
+                    state.currentArea = targetAreaKey;
+                    state.selectedStoreId = null;
+                    document.getElementById("areaSelect").value = targetAreaKey;
+                    renderMapMarkers();
+                    renderDealsList();
+                    btn.innerHTML = `<i class="fa-solid fa-location-crosshairs"></i><span class="hidden md:inline">現在地</span>`;
+                    showToast(msg, "fa-location-crosshairs", "bg-brand-red");
+                };
+
+                if ("geolocation" in navigator) {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            const { latitude, longitude } = pos.coords;
+                            let nearestKey = "shibuya";
+                            let minDist = Infinity;
+                            for (const [key, area] of Object.entries(AREAS_DATA)) {
+                                const d = Math.hypot(area.center[0] - latitude, area.center[1] - longitude);
+                                if (d < minDist) {
+                                    minDist = d;
+                                    nearestKey = key;
+                                }
+                            }
+                            finishGpsDemo(nearestKey, `現在地周辺の「${AREAS_DATA[nearestKey].name}」を特定しました`);
+                        },
+                        () => {
+                            finishGpsDemo("shibuya", "現在地（渋谷・初台エリア周辺）の特売を表示しました");
+                        },
+                        { timeout: 3500 }
+                    );
+                } else {
+                    finishGpsDemo("shibuya", "現在地（渋谷・初台エリア周辺）の特売を表示しました");
+                }
+            });
+
+            document.querySelectorAll(".cat-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    state.selectedCategory = btn.dataset.cat;
+                    updateCategoryButtonsUI();
+                    renderDealsList();
+                });
+            });
+
+            document.getElementById("sortSelect").addEventListener("change", (e) => {
+                state.sortBy = e.target.value;
+                renderDealsList();
+            });
+
+            const taxIncBtn = document.getElementById("taxIncBtn");
+            const taxExcBtn = document.getElementById("taxExcBtn");
+            taxIncBtn.addEventListener("click", () => {
+                state.includeTax = true;
+                taxIncBtn.className = "px-2 py-1 rounded-md bg-white text-slate-800 shadow-sm transition";
+                taxExcBtn.className = "px-2 py-1 rounded-md text-slate-500 hover:text-slate-800 transition";
+                renderDealsList();
+            });
+            taxExcBtn.addEventListener("click", () => {
+                state.includeTax = false;
+                taxExcBtn.className = "px-2 py-1 rounded-md bg-white text-slate-800 shadow-sm transition";
+                taxIncBtn.className = "px-2 py-1 rounded-md text-slate-500 hover:text-slate-800 transition";
+                renderDealsList();
+            });
+
+            document.getElementById("clearStoreFilterBtn").addEventListener("click", () => selectStoreFilter(null));
+            document.getElementById("bannerShowAllBtn").addEventListener("click", () => selectStoreFilter(null));
+
+            document.getElementById("resetMapBoundsBtn").addEventListener("click", () => {
+                state.selectedStoreId = null;
+                state.map.closePopup();
+                renderMapMarkers();
+                renderDealsList();
+            });
+
+            const memoModal = document.getElementById("memoModal");
+            document.getElementById("openMemoBtn").addEventListener("click", () => {
+                renderMemoDrawer();
+                memoModal.classList.remove("hidden");
+            });
+            document.getElementById("closeMemoBtn").addEventListener("click", () => memoModal.classList.add("hidden"));
+            document.getElementById("memoBackdrop").addEventListener("click", () => memoModal.classList.add("hidden"));
+
+            document.getElementById("clearMemoBtn").addEventListener("click", () => {
+                state.shoppingMemo = [];
+                saveMemoToStorage();
+                updateMemoBadge();
+                renderDealsList();
+                renderMemoDrawer();
+                showToast("買い物メモをすべてクリアしました", "fa-trash");
+            });
+            document.getElementById("copyMemoBtn").addEventListener("click", copyMemoToClipboard);
+
+            const postModal = document.getElementById("postModal");
+            const openPostModal = () => {
+                const area = AREAS_DATA[state.currentArea];
+                const storeSelect = document.getElementById("postStoreSelect");
+                storeSelect.innerHTML = area.stores.map(s =>
+                    `<option value="${s.id}" ${state.selectedStoreId === s.id ? "selected" : ""}>${s.name}（${s.station}）</option>`
+                ).join("");
+                postModal.classList.remove("hidden");
+            };
+            const closePostModal = () => postModal.classList.add("hidden");
+
+            document.getElementById("openPostModalBtn").addEventListener("click", openPostModal);
+            document.getElementById("fabPostBtn").addEventListener("click", openPostModal);
+            document.getElementById("closePostModalBtn").addEventListener("click", closePostModal);
+            document.getElementById("cancelPostBtn").addEventListener("click", closePostModal);
+            document.getElementById("postBackdrop").addEventListener("click", closePostModal);
+
+            document.getElementById("postDealForm").addEventListener("submit", (e) => {
+                e.preventDefault();
+                const storeId = document.getElementById("postStoreSelect").value;
+                const name = document.getElementById("postNameInput").value.trim();
+                const category = document.getElementById("postCatSelect").value;
+                const spec = document.getElementById("postSpecInput").value.trim() || "ユーザー投稿・店頭特価";
+                const priceExTax = parseInt(document.getElementById("postPriceInput").value, 10);
+                const regInput = parseInt(document.getElementById("postRegularInput").value, 10);
+                const regularPriceExTax = (!isNaN(regInput) && regInput > priceExTax)
+                    ? regInput
+                    : Math.round(priceExTax * 1.35);
+
+                const emojiMap = { produce: "🥬", meat_fish: "🥩", daily: "🥚", deli: "🍱" };
+                const newDeal = {
+                    id: "user_" + Date.now(),
+                    storeId,
+                    name,
+                    spec,
+                    category,
+                    emoji: emojiMap[category] || "🏷️",
+                    priceExTax,
+                    regularPriceExTax,
+                    badge: "新着ユーザー投稿",
+                    badgeType: "hot",
+                    stock: "plenty",
+                    isFeatured: true
+                };
+
+                const area = AREAS_DATA[state.currentArea];
+                area.deals.unshift(newDeal);
+                const targetStore = area.stores.find(s => s.id === storeId);
+                if (targetStore) {
+                    targetStore.featuredText = `${name.slice(0, 10)} ${priceExTax}円`;
+                }
+
+                saveUserDealToStorage(state.currentArea, newDeal);
+                e.target.reset();
+                closePostModal();
+                renderMapMarkers();
+                renderDealsList();
+                focusStoreOnMap(storeId, false);
+                showToast("特売情報を地図とリストに公開しました！", "fa-bullhorn", "bg-brand-red");
+            });
+
+            document.getElementById("shareAppBtn").addEventListener("click", async () => {
+                const areaName = AREAS_DATA[state.currentArea].name;
+                const shareUrl = window.location.protocol.startsWith("http") ? window.location.href : "";
+                const shareText = `🛒【${areaName}】今日のスーパー特売＆最安値が地図で一発でわかる！「本日の特売マップ」`;
+
+                if (navigator.share && shareUrl) {
+                    try {
+                        await navigator.share({ title: "本日の特売マップ", text: shareText, url: shareUrl });
+                        return;
+                    } catch (err) {}
+                }
+
+                const ta = document.createElement("textarea");
+                ta.value = shareUrl ? `${shareText}\n${shareUrl}` : shareText;
+                document.body.appendChild(ta);
+                ta.select();
+                try {
+                    document.execCommand("copy");
+                    showToast("紹介文とURLをコピーしました！SNSやLINEに貼れます", "fa-share-nodes", "bg-slate-800");
+                } catch (e) {}
+                document.body.removeChild(ta);
+            });
+
+            const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+            const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+            if (isMobile && !isStandalone && !sessionStorage.getItem("pwa_banner_closed")) {
+                const banner = document.getElementById("pwaInstallBanner");
+                banner.classList.remove("hidden");
+                document.getElementById("closePwaBannerBtn").addEventListener("click", () => {
+                    banner.classList.add("hidden");
+                    sessionStorage.setItem("pwa_banner_closed", "1");
+                });
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            setupPwaAssets();
+            loadPersistedData();
+            updateMemoBadge();
+
+            const now = new Date();
+            const days = ["日", "月", "火", "水", "木", "金", "土"];
+            document.getElementById("todayBadge").textContent =
+                `${now.getMonth() + 1}/${now.getDate()}(${days[now.getDay()]}) 特売チラシ反映済`;
+
+            initMap();
+            setupEventListeners();
+            renderDealsList();
+        });
+    </script>
+</body>
+</html>
