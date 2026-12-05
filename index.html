@@ -130,9 +130,6 @@
     </div>
   </div>
 
-  <!-- トースト通知 -->
-  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[2000] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
-
   <script>
     const AREAS = {
       shibuya: { name: "渋谷・初台", center: [35.6812, 139.6865], zoom: 15 },
@@ -174,17 +171,9 @@
     let markers = {};
 
     const map = L.map("map", { zoomControl: false }).setView(AREAS.shibuya.center, AREAS.shibuya.zoom);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      attribution: '&copy; OpenStreetMap'
     }).addTo(map);
-
-    function showToast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.remove("hidden");
-      setTimeout(() => el.classList.add("hidden"), 2500);
-    }
 
     function renderAll() {
       renderMarkers();
@@ -290,4 +279,104 @@
     }
 
     function focusStore(storeId) {
-      const st = STORES.find(s => s.id
+      const st = STORES.find(s => s.id === storeId);
+      if (!st) return;
+      map.setView([st.lat, st.lng], 16);
+      selectedStoreId = storeId;
+      renderAll();
+    }
+
+    function clearStoreFilter() {
+      selectedStoreId = null;
+      renderAll();
+    }
+
+    function locateUser() {
+      if (!navigator.geolocation) return alert("位置情報が利用できません");
+      navigator.geolocation.getCurrentPosition(pos => {
+        const { latitude, longitude } = pos.coords;
+        let nearest = "shibuya", minDist = Infinity;
+        Object.entries(AREAS).forEach(([k, v]) => {
+          const dist = Math.hypot(v.center[0] - latitude, v.center[1] - longitude);
+          if (dist < minDist) { minDist = dist; nearest = k; }
+        });
+        document.getElementById("areaSelect").value = nearest;
+        changeArea(nearest);
+      }, () => alert("現在地を取得できませんでした（位置情報許可をご確認ください）"));
+    }
+
+    function openPostModal() {
+      const sel = document.getElementById("postStore");
+      sel.innerHTML = STORES.filter(s => s.area === currentArea).map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+      document.getElementById("postModal").classList.remove("hidden");
+    }
+    function closePostModal() { document.getElementById("postModal").classList.add("hidden"); }
+
+    function submitDeal() {
+      const storeId = document.getElementById("postStore").value;
+      const name = document.getElementById("postName").value.trim();
+      const price = Number(document.getElementById("postPrice").value);
+      const regular = Number(document.getElementById("postRegular").value) || Math.round(price * 1.3);
+      const cat = document.getElementById("postCat").value;
+      if (!name || !price) return alert("商品名と価格を入力してください");
+
+      deals.unshift({ id: "d_" + Date.now(), storeId, cat, name, price, regular, limit: "ユーザー投稿" });
+      localStorage.setItem("tokubai_deals_v1", JSON.stringify(deals));
+      document.getElementById("postName").value = "";
+      document.getElementById("postPrice").value = "";
+      document.getElementById("postRegular").value = "";
+      closePostModal();
+      renderAll();
+    }
+
+    function toggleMemo(id) {
+      memo = memo.includes(id) ? memo.filter(x => x !== id) : [...memo, id];
+      localStorage.setItem("tokubai_memo_v1", JSON.stringify(memo));
+      renderAll();
+    }
+
+    function updateMemoBadge() {
+      document.getElementById("memoBadge").textContent = memo.length;
+    }
+
+    function openMemoModal() {
+      const items = deals.filter(d => memo.includes(d.id));
+      const box = document.getElementById("memoContent");
+      if (!items.length) {
+        box.innerHTML = `<div class="text-slate-400 text-center py-6">まだ商品が追加されていません</div>`;
+        document.getElementById("memoTotal").textContent = "0";
+        document.getElementById("memoSaved").textContent = "";
+      } else {
+        let total = 0, regTotal = 0;
+        box.innerHTML = items.map(d => {
+          const st = STORES.find(s => s.id === d.storeId);
+          total += d.price;
+          regTotal += d.regular || d.price;
+          return `<div class="flex justify-between items-center bg-slate-50 p-2 rounded-lg">
+            <div><div class="text-[10px] text-emerald-700 font-bold">${st.name}</div><div class="font-bold text-xs">${d.name}</div></div>
+            <div class="flex items-center gap-2"><span class="font-extrabold">¥${d.price}</span><button onclick="toggleMemo('${d.id}');openMemoModal();" class="text-red-400 text-xs font-bold">削除</button></div>
+          </div>`;
+        }).join("");
+        document.getElementById("memoTotal").textContent = total.toLocaleString();
+        const saved = regTotal - total;
+        document.getElementById("memoSaved").textContent = saved > 0 ? `(約${saved.toLocaleString()}円おトク！)` : "";
+      }
+      document.getElementById("memoModal").classList.remove("hidden");
+    }
+    function closeMemoModal() { document.getElementById("memoModal").classList.add("hidden"); }
+
+    function copyShareText() {
+      const items = deals.filter(d => memo.includes(d.id));
+      if (!items.length) return;
+      const lines = items.map(d => {
+        const st = STORES.find(s => s.id === d.storeId);
+        return `・${d.name}（${st.name}）：${d.price}円`;
+      });
+      const text = `【今日の特売メモ】\n${lines.join("\n")}\n\nトクバイマップでチェック！\n${location.href}`;
+      navigator.clipboard.writeText(text).then(() => alert("LINE用テキストをコピーしました！"));
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
