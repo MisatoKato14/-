@@ -1,5 +1,4 @@
 <!DOCTYPE html>
-
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
@@ -131,6 +130,9 @@
     </div>
   </div>
 
+  <!-- トースト通知 -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[2000] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
+
   <script>
     const AREAS = {
       shibuya: { name: "渋谷・初台", center: [35.6812, 139.6865], zoom: 15 },
@@ -171,10 +173,18 @@
     let selectedStoreId = null;
     let markers = {};
 
-        L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+    const map = L.map("map", { zoomControl: false }).setView(AREAS.shibuya.center, AREAS.shibuya.zoom);
+    L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
       maxZoom: 18,
       attribution: '&copy; <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'
     }).addTo(map);
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 2500);
+    }
 
     function renderAll() {
       renderMarkers();
@@ -293,7 +303,7 @@
     }
 
     function locateUser() {
-      if (!navigator.geolocation) return alert("位置情報が利用できません");
+      if (!navigator.geolocation) return showToast("位置情報が利用できません");
       navigator.geolocation.getCurrentPosition(pos => {
         const { latitude, longitude } = pos.coords;
         let nearest = "shibuya", minDist = Infinity;
@@ -303,7 +313,8 @@
         });
         document.getElementById("areaSelect").value = nearest;
         changeArea(nearest);
-      }, () => alert("現在地を取得できませんでした（位置情報許可をご確認ください）"));
+        showToast(`${AREAS[nearest].name}を表示しました`);
+      }, () => showToast("現在地を取得できませんでした"));
     }
 
     function openPostModal() {
@@ -319,7 +330,7 @@
       const price = Number(document.getElementById("postPrice").value);
       const regular = Number(document.getElementById("postRegular").value) || Math.round(price * 1.3);
       const cat = document.getElementById("postCat").value;
-      if (!name || !price) return alert("商品名と価格を入力してください");
+      if (!name || !price) return showToast("商品名と価格を入力してください");
 
       deals.unshift({ id: "d_" + Date.now(), storeId, cat, name, price, regular, limit: "ユーザー投稿" });
       localStorage.setItem("tokubai_deals_v1", JSON.stringify(deals));
@@ -328,6 +339,7 @@
       document.getElementById("postRegular").value = "";
       closePostModal();
       renderAll();
+      showToast("特売情報を追加しました！");
     }
 
     function toggleMemo(id) {
@@ -368,13 +380,37 @@
 
     function copyShareText() {
       const items = deals.filter(d => memo.includes(d.id));
-      if (!items.length) return;
+      if (!items.length) return showToast("メモに商品を追加してください");
       const lines = items.map(d => {
         const st = STORES.find(s => s.id === d.storeId);
         return `・${d.name}（${st.name}）：${d.price}円`;
       });
       const text = `【今日の特売メモ】\n${lines.join("\n")}\n\nトクバイマップでチェック！\n${location.href}`;
-      navigator.clipboard.writeText(text).then(() => alert("LINE用テキストをコピーしました！"));
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast("LINE用テキストをコピーしました！"))
+          .catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("LINE用テキストをコピーしました！");
+      } catch (e) {
+        showToast("コピーに失敗しました");
+      }
+      document.body.removeChild(ta);
     }
 
     renderAll();
